@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snip — URL Shortener</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="logo">
+      <span class="logo-mark">S</span>
+      Snip
+    </div>
+    <span class="topbar-sub">Snip up in short!</span>
+  </div>
+
+  <div class="hero">
+    <h1>Shorten, track, and manage your links</h1>
+    <p>A small dashboard for your URL shortener API.</p>
+  </div>
+
+  <div class="shell">
+
+    <!-- Tab buttons -->
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="shorten">Shorten</button>
+      <button class="tab-btn" data-tab="stats">Stats</button>
+      <button class="tab-btn" data-tab="update">Update</button>
+      <button class="tab-btn" data-tab="delete">Delete</button>
+    </div>
+
+    <!-- 1. Shorten panel -->
+    <div class="panel active" id="panel-shorten">
+      <h2>Create a short link</h2>
+      <p class="desc">Paste a long URL and get a short one back.</p>
+
+      <div class="field">
+        <label for="originalUrlInput">Original URL</label>
+        <input type="text" id="originalUrlInput" placeholder="https://example.com/very/long/path">
+      </div>
+
+      <button class="primary" id="shortenBtn" onclick="shortenUrl()">Shorten URL</button>
+
+      <div class="result-box" id="shortenResultBox">
+        <div class="result-row">
+          <span class="key">Short URL</span>
+          <span class="val" id="shortenResultUrl">—</span>
+          <button class="copy-btn" onclick="copyText('shortenResultUrl')">Copy</button>
+        </div>
+        <div class="result-row">
+          <span class="key">Short ID</span>
+          <span class="val" id="shortenResultId">—</span>
+          <button class="copy-btn" onclick="copyText('shortenResultId')">Copy</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Stats panel -->
+    <div class="panel" id="panel-stats">
+      <h2>Check link stats</h2>
+      <p class="desc">Look up clicks and destination for a short ID.</p>
+
+      <div class="field">
+        <label for="statsShortIdInput">Short ID</label>
+        <input type="text" id="statsShortIdInput" placeholder="e.g. ab12cd">
+      </div>
+
+      <button class="primary" id="statsBtn" onclick="getStats()">Get Stats</button>
+
+      <div class="result-box" id="statsResultBox">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="num" id="statsClicks">0</div>
+            <div class="label">Total clicks</div>
+          </div>
+        </div>
+        <div class="result-row" style="margin-top: 10px;">
+          <span class="key">Original URL</span>
+          <span class="val" id="statsOriginalUrl">—</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Update panel -->
+    <div class="panel" id="panel-update">
+      <h2>Update a link</h2>
+      <p class="desc">Point an existing short ID to a new destination.</p>
+
+      <div class="field">
+        <label for="updateShortIdInput">Short ID</label>
+        <input type="text" id="updateShortIdInput" placeholder="e.g. ab12cd">
+      </div>
+
+      <div class="field">
+        <label for="updateNewUrlInput">New URL</label>
+        <input type="text" id="updateNewUrlInput" placeholder="https://newsite.com">
+      </div>
+
+      <button class="primary" id="updateBtn" onclick="updateUrl()">Update URL</button>
+    </div>
+
+    <!-- 4. Delete panel -->
+    <div class="panel" id="panel-delete">
+      <h2>Delete a link</h2>
+      <p class="desc">This removes the short ID permanently.</p>
+
+      <div class="field">
+        <label for="deleteShortIdInput">Short ID</label>
+        <input type="text" id="deleteShortIdInput" placeholder="e.g. ab12cd">
+      </div>
+
+      <button class="primary danger" id="deleteBtn" onclick="deleteUrl()">Delete URL</button>
+    </div>
+
+  </div>
+
+  <footer class="site-footer">
+    <p>Snip — a simple frontend for your URL shortener API.</p>
+    <p>Built with HTML, CSS &amp; vanilla JavaScript.</p>
+  </footer>
+
+  <div id="toast"></div>
+
+<script>
+  // Base URL of our backend API
+  const BASE_URL = "http://localhost:3000";
+
+  // ---------- Tab switching ----------
+  const tabButtons = document.querySelectorAll(".tab-btn");
+  tabButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      // deactivate all tabs/panels
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+
+      // activate the clicked one
+      btn.classList.add("active");
+      const targetId = "panel-" + btn.dataset.tab;
+      document.getElementById(targetId).classList.add("active");
+    });
+  });
+
+  // ---------- Toast helper ----------
+  let toastTimer;
+  function showToast(message, isError) {
+    const toast = document.getElementById("toast");
+    toast.textContent = message;
+    toast.classList.toggle("error", !!isError);
+    toast.classList.add("show");
+
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toast.classList.remove("show");
+    }, 3000);
+  }
+
+  // ---------- Copy helper ----------
+  function copyText(elementId) {
+    const text = document.getElementById(elementId).textContent;
+    navigator.clipboard.writeText(text);
+    showToast("Copied to clipboard");
+  }
+
+  // ---------- Button loading helper ----------
+  function setLoading(button, isLoading, normalLabel) {
+    button.disabled = isLoading;
+    button.textContent = isLoading ? "Please wait..." : normalLabel;
+  }
+
+  // ---------- 1. Shorten URL ----------
+  async function shortenUrl() {
+    const originalUrl = document.getElementById("originalUrlInput").value.trim();
+    const btn = document.getElementById("shortenBtn");
+    const resultBox = document.getElementById("shortenResultBox");
+
+    if (!originalUrl) {
+      showToast("Please enter a URL.", true);
+      return;
+    }
+
+    setLoading(btn, true, "Shorten URL");
+
+    try {
+      const response = await fetch(`${BASE_URL}/shorten`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ original_url: originalUrl })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        showToast(data.msg || data.error || "Something went wrong.", true);
+        return;
+      }
+
+      // Backend returns { msg, shortUrl }. We pull the shortId back out of the shortUrl.
+      const shortUrl = data.shortUrl || "—";
+      const shortId = shortUrl !== "—" ? shortUrl.split("/").pop() : "—";
+
+      document.getElementById("shortenResultUrl").textContent = shortUrl;
+      document.getElementById("shortenResultId").textContent = shortId;
+      resultBox.classList.add("show");
+
+      showToast(data.msg || "Short URL created.");
+
+    } catch (error) {
+      showToast("Could not connect to server.", true);
+    } finally {
+      setLoading(btn, false, "Shorten URL");
+    }
+  }
+
+  // ---------- 2. Get Stats ----------
+  async function getStats() {
+    const shortId = document.getElementById("statsShortIdInput").value.trim();
+    const btn = document.getElementById("statsBtn");
+    const resultBox = document.getElementById("statsResultBox");
+
+    if (!shortId) {
+      showToast("Please enter a short ID.", true);
+      return;
+    }
+
+    setLoading(btn, true, "Get Stats");
+
+    try {
+      const response = await fetch(`${BASE_URL}/stats/${shortId}`);
+      const data = await response.json();
+
+      if (!response.ok) {
+        showToast(data.msg || data.error || "Something went wrong.", true);
+        return;
+      }
+
+      // Backend returns { shortId, originalUrl, totalClicks }
+      document.getElementById("statsClicks").textContent = data.totalClicks ?? 0;
+      document.getElementById("statsOriginalUrl").textContent = data.originalUrl || "—";
+      resultBox.classList.add("show");
+
+      showToast("Stats loaded.");
+
+    } catch (error) {
+      showToast("Could not connect to server.", true);
+    } finally {
+      setLoading(btn, false, "Get Stats");
+    }
+  }
+
+  // ---------- 3. Update URL ----------
+  async function updateUrl() {
+    const shortId = document.getElementById("updateShortIdInput").value.trim();
+    const newUrl = document.getElementById("updateNewUrlInput").value.trim();
+    const btn = document.getElementById("updateBtn");
+
+    if (!shortId || !newUrl) {
+      showToast("Please enter a short ID and new URL.", true);
+      return;
+    }
+
+    setLoading(btn, true, "Update URL");
+
+    try {
+      const response = await fetch(`${BASE_URL}/update/${shortId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ original_url: newUrl })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        showToast(data.msg || data.error || "Something went wrong.", true);
+        return;
+      }
+
+      showToast(data.msg || "URL updated successfully.");
+
+    } catch (error) {
+      showToast("Could not connect to server.", true);
+    } finally {
+      setLoading(btn, false, "Update URL");
+    }
+  }
+
+  // ---------- 4. Delete URL ----------
+  async function deleteUrl() {
+    const shortId = document.getElementById("deleteShortIdInput").value.trim();
+    const btn = document.getElementById("deleteBtn");
+
+    if (!shortId) {
+      showToast("Please enter a short ID.", true);
+      return;
+    }
+
+    setLoading(btn, true, "Delete URL");
+
+    try {
+      const response = await fetch(`${BASE_URL}/delete/${shortId}`, {
+        method: "DELETE"
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        showToast(data.msg || data.error || "Something went wrong.", true);
+        return;
+      }
+
+      const data = await response.json();
+      showToast(data.msg || "URL deleted successfully.");
+      document.getElementById("deleteShortIdInput").value = "";
+
+    } catch (error) {
+      showToast("Could not connect to server.", true);
+    } finally {
+      setLoading(btn, false, "Delete URL");
+    }
+  }
+</script>
+
+</body>
+</html>
